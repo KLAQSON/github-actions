@@ -13,9 +13,6 @@ env:
 jobs:
   build-publish-verify:
     runs-on: self-hosted
-    defaults:
-      run:
-        shell: bash
 
     steps:
       - name: Checkout code
@@ -28,59 +25,66 @@ jobs:
 
       - name: Build static Linux binary
         run: |
-          mkdir -p dist
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-            go build -o dist/syspulse .
-          echo "Binary built: $(ls -lh dist/syspulse)"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $env:GOOS = "linux"
+          $env:GOARCH = "amd64"
+          $env:CGO_ENABLED = "0"
+          go build -o dist/syspulse .
+          Get-Item dist/syspulse
 
       - name: Package as .deb
         id: pack
         run: |
-          PKG=syspulse
-          VER=$(grep -oP 'const Version = "\K[0-9.]+' main.go)
-          echo "Building package ${PKG} version ${VER}"
-          echo "pkg_ver=${VER}" >> $GITHUB_OUTPUT
+          $PKG = "syspulse"
+          $content = Get-Content main.go -Raw
+          if ($content -match 'const Version = "([0-9.]+)"') { $VER = $Matches[1] } else { exit 1 }
+          Write-Host "Building package $PKG version $VER"
+          "pkg_ver=$VER" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-          ROOT=build/${PKG}_${VER}
-          rm -rf build
-          mkdir -p "${ROOT}/DEBIAN" "${ROOT}/usr/bin"
-          cp dist/syspulse "${ROOT}/usr/bin/${PKG}"
-          chmod 755 "${ROOT}/usr/bin/${PKG}"
+          $ROOT = "build/${PKG}_${VER}"
+          if (Test-Path build) { Remove-Item -Recurse -Force build }
+          New-Item -ItemType Directory -Force -Path "$ROOT/DEBIAN", "$ROOT/usr/bin" | Out-Null
+          Copy-Item dist/syspulse "$ROOT/usr/bin/$PKG"
 
-          printf "Package: %s\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: DevOps Team <devops@example.com>\nDescription: Lightweight CLI tool for a system health snapshot\n Reads /proc and reports uptime, load average and memory info.\nDepends: libc6 (>= 2.17)\n" "${PKG}" "${VER}" > "${ROOT}/DEBIAN/control"
+          $control = @"
+Package: $PKG
+Version: $VER
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: DevOps Team <devops@example.com>
+Description: Lightweight CLI tool for a system health snapshot
+ Reads /proc and reports uptime, load average and memory info.
+Depends: libc6 (>= 2.17)
+"@
+          [System.IO.File]::WriteAllText("$PWD/$ROOT/DEBIAN/control", ($control -replace "`r`n", "`n") + "`n")
 
-          mkdir -p dist
-          MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/work" -w /work ubuntu:22.04 \
-            dpkg-deb --build --root-owner-group "${ROOT}" "dist/${PKG}_${VER}_amd64.deb"
+          docker run --rm -v "${PWD}:/work" -w /work ubuntu:22.04 bash -c "chmod 755 ${ROOT}/usr/bin/${PKG} && dpkg-deb --build --root-owner-group ${ROOT} dist/${PKG}_${VER}_amd64.deb"
 
-          echo "deb_path=dist/${PKG}_${VER}_amd64.deb" >> $GITHUB_OUTPUT
+          "deb_path=dist/${PKG}_${VER}_amd64.deb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Upload .deb to Nexus (APT deploy)
+        env:
+          NEXUS_HOST: ${{ secrets.NEXUS_HOST }}
+          NEXUS_USER: ${{ secrets.NEXUS_USER }}
+          NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
         run: |
-          set -euo pipefail
-          DEB=$(basename "${{ steps.pack.outputs.deb_path }}")
-          URL="http://${{ secrets.NEXUS_HOST }}:8081/repository/syspulse/deb/binary/${{ env.APT_DIST }}/${{ env.APT_COMPONENT }}/syspulse/binary/amd64/${DEB}"
-
-          curl --fail --silent --show-error \
-            --user "${{ secrets.NEXUS_USER }}:${{ secrets.NEXUS_PASSWORD }}" \
-            -H "Content-Type: application/vnd.debian.binary-package" \
-            --upload-file "${{ steps.pack.outputs.deb_path }}" \
-            "${URL}"
-          echo "Package ${DEB} deployed to Nexus APT repository 'syspulse'."
+          $DEB = Split-Path "${{ steps.pack.outputs.deb_path }}" -Leaf
+          $URL = "http://${env:NEXUS_HOST}:8081/repository/syspulse/deb/binary/${env:APT_DIST}/${env:APT_COMPONENT}/syspulse/binary/amd64/${DEB}"
+          curl.exe --fail --silent --show-error --user "${env:NEXUS_USER}:${env:NEXUS_PASSWORD}" -H "Content-Type: application/vnd.debian.binary-package" --upload-file "${{ steps.pack.outputs.deb_path }}" "$URL"
+          Write-Host "Package $DEB deployed to Nexus APT repository 'syspulse'."
 
       - name: Verify install via apt in Ubuntu container
         env:
           NEXUS_HOST: ${{ secrets.NEXUS_HOST }}
         run: |
-          set -euo pipefail
-          echo "Installing syspulse from Nexus inside a clean ubuntu:22.04..."
-          MSYS_NO_PATHCONV=1 docker run --rm -e NEXUS_HOST="$NEXUS_HOST" -e APT_DIST="$APT_DIST" -e APT_COMPONENT="$APT_COMPONENT" ubuntu:22.04 bash -c '
+          Write-Host "Installing syspulse from Nexus inside a clean ubuntu:22.04..."
+          docker run --rm -e NEXUS_HOST="$env:NEXUS_HOST" -e APT_DIST="$env:APT_DIST" -e APT_COMPONENT="$env:APT_COMPONENT" ubuntu:22.04 bash -c '
             set -euo pipefail
             apt-get update -y
             apt-get install -y --no-install-recommends ca-certificates curl || true
 
-            echo "deb [trusted=yes] http://${NEXUS_HOST}:8081/repository/syspulse/ ${APT_DIST} ${APT_COMPONENT}" \
-              > /etc/apt/sources.list.d/syspulse.list
+            echo "deb [trusted=yes] http://${NEXUS_HOST}:8081/repository/syspulse/ ${APT_DIST} ${APT_COMPONENT}" > /etc/apt/sources.list.d/syspulse.list
 
             apt-get update
             apt-get install -y syspulse
@@ -90,7 +94,7 @@ jobs:
             syspulse --version
             syspulse
           '
-          echo "Verification passed: syspulse installed from Nexus and runs correctly."
+          Write-Host "Verification passed: syspulse installed from Nexus and runs correctly."
 
       - name: Save .deb as artifact
         if: always()
