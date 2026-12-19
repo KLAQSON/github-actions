@@ -49,7 +49,7 @@ jobs:
           $control = "Package: $PKG`nVersion: $VER`nSection: utils`nPriority: optional`nArchitecture: amd64`nMaintainer: DevOps Team <devops@example.com>`nDescription: Lightweight CLI tool for a system health snapshot`n Reads /proc and reports uptime, load average and memory info.`nDepends: libc6 (>= 2.17)`n"
           [System.IO.File]::WriteAllText("$PWD/$ROOT/DEBIAN/control", $control)
 
-          docker run --rm -v "${PWD}:/work" -w /work ubuntu:22.04 bash -c "chmod 755 ${ROOT}/usr/bin/${PKG} && dpkg-deb --build --root-owner-group ${ROOT} dist/${PKG}_${VER}_amd64.deb"
+          docker run --rm -v "${PWD}:/work" -w /work ubuntu:22.04 bash -c "cp -r ${ROOT} /tmp/pkg && chmod 0755 /tmp/pkg /tmp/pkg/DEBIAN /tmp/pkg/usr /tmp/pkg/usr/bin /tmp/pkg/usr/bin/${PKG} && chmod 0644 /tmp/pkg/DEBIAN/control && dpkg-deb --build --root-owner-group /tmp/pkg dist/${PKG}_${VER}_amd64.deb"
 
           "deb_path=dist/${PKG}_${VER}_amd64.deb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
@@ -69,7 +69,7 @@ jobs:
           NEXUS_HOST: ${{ secrets.NEXUS_HOST }}
         run: |
           Write-Host "Installing syspulse from Nexus inside a clean ubuntu:22.04..."
-          docker run --rm -e NEXUS_HOST="$env:NEXUS_HOST" -e APT_DIST="$env:APT_DIST" -e APT_COMPONENT="$env:APT_COMPONENT" ubuntu:22.04 bash -c '
+          docker run --rm -e NEXUS_HOST="$env:NEXUS_HOST" -e APT_DIST="$APT_DIST" -e APT_COMPONENT="$APT_COMPONENT" ubuntu:22.04 bash -c '
             set -euo pipefail
             apt-get update -y
             apt-get install -y --no-install-recommends ca-certificates curl || true
