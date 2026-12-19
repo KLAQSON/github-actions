@@ -46,18 +46,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$ROOT/DEBIAN", "$ROOT/usr/bin" | Out-Null
           Copy-Item dist/syspulse "$ROOT/usr/bin/$PKG"
 
-          $control = @"
-Package: $PKG
-Version: $VER
-Section: utils
-Priority: optional
-Architecture: amd64
-Maintainer: DevOps Team <devops@example.com>
-Description: Lightweight CLI tool for a system health snapshot
- Reads /proc and reports uptime, load average and memory info.
-Depends: libc6 (>= 2.17)
-"@
-          [System.IO.File]::WriteAllText("$PWD/$ROOT/DEBIAN/control", ($control -replace "`r`n", "`n") + "`n")
+          $control = "Package: $PKG`nVersion: $VER`nSection: utils`nPriority: optional`nArchitecture: amd64`nMaintainer: DevOps Team <devops@example.com>`nDescription: Lightweight CLI tool for a system health snapshot`n Reads /proc and reports uptime, load average and memory info.`nDepends: libc6 (>= 2.17)`n"
+          [System.IO.File]::WriteAllText("$PWD/$ROOT/DEBIAN/control", $control)
 
           docker run --rm -v "${PWD}:/work" -w /work ubuntu:22.04 bash -c "chmod 755 ${ROOT}/usr/bin/${PKG} && dpkg-deb --build --root-owner-group ${ROOT} dist/${PKG}_${VER}_amd64.deb"
 
