@@ -60,8 +60,12 @@ jobs:
           NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
         run: |
           $DEB = Split-Path "${{ steps.pack.outputs.deb_path }}" -Leaf
-          $URL = "http://${env:NEXUS_HOST}:8081/repository/syspulse/deb/binary/${env:APT_DIST}/${env:APT_COMPONENT}/syspulse/binary/amd64/${DEB}"
-          curl.exe --fail --silent --show-error --user "${env:NEXUS_USER}:${env:NEXUS_PASSWORD}" -H "Content-Type: application/vnd.debian.binary-package" --upload-file "${{ steps.pack.outputs.deb_path }}" "$URL"
+          $URL = "http://${env:NEXUS_HOST}:8081/repository/syspulse/"
+          curl.exe --fail --silent --show-error --user "${env:NEXUS_USER}:${env:NEXUS_PASSWORD}" -X POST -F "apt.asset=@${{ steps.pack.outputs.deb_path }}" "$URL"
+          if ($LASTEXITCODE -ne 0) {
+            curl.exe --fail --silent --show-error --user "${env:NEXUS_USER}:${env:NEXUS_PASSWORD}" -H "Content-Type: application/vnd.debian.binary-package" --data-binary "@${{ steps.pack.outputs.deb_path }}" "$URL"
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Write-Host "Package $DEB deployed to Nexus APT repository 'syspulse'."
 
       - name: Verify install via apt in Ubuntu container
