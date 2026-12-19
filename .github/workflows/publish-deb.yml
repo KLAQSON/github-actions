@@ -73,21 +73,9 @@ jobs:
           NEXUS_HOST: ${{ secrets.NEXUS_HOST }}
         run: |
           Write-Host "Installing syspulse from Nexus inside a clean ubuntu:22.04..."
-          docker run --rm -e NEXUS_HOST="$env:NEXUS_HOST" -e APT_DIST="$APT_DIST" -e APT_COMPONENT="$APT_COMPONENT" ubuntu:22.04 bash -c '
-            set -euo pipefail
-            apt-get update -y
-            apt-get install -y --no-install-recommends ca-certificates curl || true
-
-            echo "deb [trusted=yes] http://${NEXUS_HOST}:8081/repository/syspulse/ ${APT_DIST} ${APT_COMPONENT}" > /etc/apt/sources.list.d/syspulse.list
-
-            apt-get update
-            apt-get install -y syspulse
-            echo "---- package info ----"
-            dpkg -s syspulse | grep -E "^(Package|Version|Architecture)"
-            echo "---- run app ----"
-            syspulse --version
-            syspulse
-          '
+          $cmd = 'set -e; apt-get update -y; apt-get install -y --no-install-recommends ca-certificates curl || true; printf "deb [trusted=yes] http://%s:8081/repository/syspulse/ %s %s\n" "$NEXUS_HOST" "$APT_DIST" "$APT_COMPONENT" > /etc/apt/sources.list.d/syspulse.list; apt-get update; apt-get install -y syspulse; echo "---- package info ----"; dpkg -s syspulse | grep -E "^(Package|Version|Architecture)"; echo "---- run app ----"; syspulse --version; syspulse'
+          docker run --rm -e NEXUS_HOST="$env:NEXUS_HOST" -e APT_DIST="$env:APT_DIST" -e APT_COMPONENT="$env:APT_COMPONENT" ubuntu:22.04 bash -c "$cmd"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Write-Host "Verification passed: syspulse installed from Nexus and runs correctly."
 
       - name: Save .deb as artifact
